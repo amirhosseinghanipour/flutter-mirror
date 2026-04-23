@@ -1,0 +1,8 @@
+name: pub_dev_mirror_tool
+description: Download a subset or full pub.dev mirror layout for offline static hosting.
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies: {}

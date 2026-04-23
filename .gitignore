@@ -1,0 +1,5 @@
+.dart_tool/
+mirror/
+pub_dev_mirror.tar.gz
+*.iml
+.idea/

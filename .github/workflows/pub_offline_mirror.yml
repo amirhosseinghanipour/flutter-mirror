@@ -1,0 +1,86 @@
+# Offline-friendly mirror of packages from pub.dev (Hosted Pub Repository API layout).
+# See: https://github.com/dart-lang/pub/blob/master/doc/repository-spec-v2.md
+#
+# After extracting pub_dev_mirror.tar.gz:
+#   api/packages/<name>              — package metadata JSON
+#   api/archives/<package>-<ver>.tar.gz
+#
+# Host that tree at the root of any static HTTP server, then on clients:
+#   export PUB_HOSTED_URL="https://your-server.example"   # no trailing slash; must match public_base_url input
+#   dart pub get
+#
+# Limits: GitHub-hosted runners have finite disk and a 6 h job cap; free accounts have small artifact storage.
+# For large mirrors, attach split archives to a Release or host the tarball elsewhere.
+
+name: Offline pub.dev mirror
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions_mode:
+        description: "latest = one version per package (smaller). all = every non-retracted version (huge)."
+        type: choice
+        default: latest
+        options:
+          - latest
+          - all
+      max_packages:
+        description: "Package name cap (0 = entire index; risky on GitHub-hosted runners)."
+        type: string
+        default: "5000"
+      public_base_url:
+        description: "Public URL where you will host the extracted mirror (no trailing slash)."
+        type: string
+        default: "http://127.0.0.1:8765"
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Build mirror tree
+        env:
+          VERSIONS_MODE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.versions_mode || 'latest' }}
+          MAX_PACKAGES: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.max_packages || '5000' }}
+          PUBLIC_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.public_base_url || 'http://127.0.0.1:8765' }}
+        run: |
+          set -eux
+          dart run bin/pub_dev_mirror.dart \
+            --out mirror \
+            --versions "${VERSIONS_MODE}" \
+            --max-packages "${MAX_PACKAGES}" \
+            --public-base-url "${PUBLIC_BASE_URL}" \
+            --parallel 8
+
+      - name: Compress mirror (tar.gz)
+        run: |
+          set -eux
+          tar -C mirror -czf pub_dev_mirror.tar.gz .
+
+      - name: Show artifact size
+        run: ls -lh pub_dev_mirror.tar.gz
+
+      - name: Upload compressed mirror
+        uses: actions/upload-artifact@v4
+        with:
+          name: pub-dev-mirror-${{ github.run_number }}-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.versions_mode || 'latest' }}
+          path: pub_dev_mirror.tar.gz
+          if-no-files-found: error
+          retention-days: 14
